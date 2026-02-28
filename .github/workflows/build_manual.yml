@@ -49,6 +49,11 @@ on:
         required: false
         default: true
         type: boolean
+      skip_regression_test:
+        description: 'Skip regression tests'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   windows-build:
@@ -67,7 +72,7 @@ jobs:
         run: python3 make.py -ci -compiler ${{ inputs.platform }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}
 
       - name: Running regression tests
-        if: ${{ inputs.config == 'Release' }}
+        if: ${{ inputs.config == 'Release' && !inputs.skip_regression_test }}
         run: python3 make.py -ci -compiler ${{ inputs.platform }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}
 
       - name: Upload build artifacts
@@ -75,7 +80,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.platform }}-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
-          path: bin/
+          path: |
+            bin/
+            build/bin/
+            build/**/*.exe
+            build/**/*.dll
+            build/**/*.lib
+            build/**/*.so
+            build/**/*.a
+            build/**/*.js
+            build/**/*.wasm
           retention-days: 7
 
   linux-build:
@@ -106,7 +120,7 @@ jobs:
           args: 'python3 make.py -ci -compiler ${{ env.COMPILER }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}'
 
       - name: Running regression tests
-        if: ${{ inputs.config == 'Release' }}
+        if: ${{ inputs.config == 'Release' && !inputs.skip_regression_test }}
         uses: docker://ghcr.io/nfrechette/toolchain-amd64-lunar:v1
         with:
           args: 'python3 make.py -ci -compiler ${{ env.COMPILER }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}'
@@ -116,7 +130,16 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.platform }}-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
-          path: bin/
+          path: |
+            bin/
+            build/bin/
+            build/**/*.exe
+            build/**/*.dll
+            build/**/*.lib
+            build/**/*.so
+            build/**/*.a
+            build/**/*.js
+            build/**/*.wasm
           retention-days: 7
 
   osx-build:
@@ -138,7 +161,7 @@ jobs:
         run: python3 make.py -ci -compiler osx -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}
 
       - name: Running regression tests
-        if: ${{ inputs.config == 'Release' }}
+        if: ${{ inputs.config == 'Release' && !inputs.skip_regression_test }}
         run: python3 make.py -ci -compiler osx -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}
 
       - name: Upload build artifacts
@@ -146,7 +169,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: osx-xcode14-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
-          path: bin/
+          path: |
+            bin/
+            build/bin/
+            build/**/*.exe
+            build/**/*.dll
+            build/**/*.lib
+            build/**/*.so
+            build/**/*.a
+            build/**/*.js
+            build/**/*.wasm
+            build/**/*.app
           retention-days: 7
 
   ios-build:
@@ -169,7 +202,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-${{ inputs.config }}-${{ inputs.simd }}
-          path: bin/
+          path: |
+            bin/
+            build/bin/
+            build/**/*.app
+            build/**/*.a
+            build/**/*.so
+            build/**/*.dylib
           retention-days: 7
 
   emscripten-build:
@@ -196,5 +235,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: emscripten-${{ inputs.config }}
-          path: bin/
+          path: |
+            bin/
+            build/bin/
+            build/**/*.js
+            build/**/*.wasm
           retention-days: 7
