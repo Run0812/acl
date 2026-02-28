@@ -1,0 +1,200 @@
+name: build manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Target Platform'
+        required: true
+        default: 'vs2022'
+        type: choice
+        options:
+          - vs2022
+          - vs2022-clang
+          - vs2019
+          - vs2019-clang
+          - linux-gcc13
+          - linux-clang15
+          - osx-xcode14
+          - ios
+          - emscripten
+      config:
+        description: 'Build Configuration'
+        required: true
+        default: 'Release'
+        type: choice
+        options:
+          - Release
+          - Debug
+      cpu:
+        description: 'CPU Architecture'
+        required: true
+        default: 'x64'
+        type: choice
+        options:
+          - x64
+          - x86
+          - arm64
+      simd:
+        description: 'SIMD Instructions'
+        required: true
+        default: 'avx'
+        type: choice
+        options:
+          - avx
+          - simd
+          - nosimd
+      upload_artifact:
+        description: 'Upload build artifacts'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  windows-build:
+    runs-on: windows-2022
+    if: ${{ contains(inputs.platform, 'vs') }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: 'recursive'
+
+      - name: Building (${{ inputs.config }}-${{ inputs.cpu }} ${{ inputs.simd }})
+        run: python3 make.py -ci -compiler ${{ inputs.platform }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -build -${{ inputs.simd }}
+
+      - name: Running unit tests
+        run: python3 make.py -ci -compiler ${{ inputs.platform }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}
+
+      - name: Running regression tests
+        if: ${{ inputs.config == 'Release' }}
+        run: python3 make.py -ci -compiler ${{ inputs.platform }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}
+
+      - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.platform }}-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
+          path: bin/
+          retention-days: 7
+
+  linux-build:
+    runs-on: ubuntu-latest
+    if: ${{ contains(inputs.platform, 'linux') }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: 'recursive'
+
+      - name: Set compiler
+        run: |
+          if [ "${{ inputs.platform }}" == "linux-gcc13" ]; then
+            echo "COMPILER=gcc13" >> $GITHUB_ENV
+          elif [ "${{ inputs.platform }}" == "linux-clang15" ]; then
+            echo "COMPILER=clang15" >> $GITHUB_ENV
+          fi
+
+      - name: Building (${{ inputs.config }}-${{ inputs.cpu }} ${{ inputs.simd }})
+        uses: docker://ghcr.io/nfrechette/toolchain-amd64-lunar:v1
+        with:
+          args: 'python3 make.py -ci -compiler ${{ env.COMPILER }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -build -${{ inputs.simd }}'
+
+      - name: Running unit tests
+        uses: docker://ghcr.io/nfrechette/toolchain-amd64-lunar:v1
+        with:
+          args: 'python3 make.py -ci -compiler ${{ env.COMPILER }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}'
+
+      - name: Running regression tests
+        if: ${{ inputs.config == 'Release' }}
+        uses: docker://ghcr.io/nfrechette/toolchain-amd64-lunar:v1
+        with:
+          args: 'python3 make.py -ci -compiler ${{ env.COMPILER }} -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}'
+
+      - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.platform }}-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
+          path: bin/
+          retention-days: 7
+
+  osx-build:
+    runs-on: macos-12
+    if: ${{ inputs.platform == 'osx-xcode14' }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: 'recursive'
+
+      - name: Setup xcode14 compiler
+        run: ./tools/setup_osx_compiler.sh xcode14
+
+      - name: Building (${{ inputs.config }}-${{ inputs.cpu }} ${{ inputs.simd }})
+        run: python3 make.py -ci -compiler osx -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -build -${{ inputs.simd }}
+
+      - name: Running unit tests
+        run: python3 make.py -ci -compiler osx -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -unit_test -${{ inputs.simd }}
+
+      - name: Running regression tests
+        if: ${{ inputs.config == 'Release' }}
+        run: python3 make.py -ci -compiler osx -config ${{ inputs.config }} -cpu ${{ inputs.cpu }} -regression_test -${{ inputs.simd }}
+
+      - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: osx-xcode14-${{ inputs.config }}-${{ inputs.cpu }}-${{ inputs.simd }}
+          path: bin/
+          retention-days: 7
+
+  ios-build:
+    runs-on: macos-12
+    if: ${{ inputs.platform == 'ios' }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: 'recursive'
+
+      - name: Setup xcode14 compiler
+        run: ./tools/setup_osx_compiler.sh xcode14
+
+      - name: Building for iOS (${{ inputs.config }})
+        run: python3 make.py -ci -compiler ios -config ${{ inputs.config }} -build -${{ inputs.simd }}
+
+      - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-${{ inputs.config }}-${{ inputs.simd }}
+          path: bin/
+          retention-days: 7
+
+  emscripten-build:
+    runs-on: ubuntu-latest
+    if: ${{ inputs.platform == 'emscripten' }}
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v3
+        with:
+          submodules: 'recursive'
+
+      - name: Build (${{ inputs.config }})
+        uses: docker://ghcr.io/nfrechette/toolchain-amd64-linux-emscripten:v1
+        with:
+          args: 'python3 make.py -ci -compiler emscripten -config ${{ inputs.config }} -build'
+
+      - name: Unit tests (${{ inputs.config }})
+        uses: docker://ghcr.io/nfrechette/toolchain-amd64-linux-emscripten:v1
+        with:
+          args: 'python3 make.py -ci -compiler emscripten -config ${{ inputs.config }} -unit_test'
+
+      - name: Upload build artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: emscripten-${{ inputs.config }}
+          path: bin/
+          retention-days: 7

@@ -32,6 +32,7 @@
 	#define _FILE_OFFSET_BITS 64
 #endif
 
+
 // Used to debug and validate that we compile without sjson-cpp
 // Defaults to being enabled
 #if defined(ACL_USE_SJSON)
@@ -42,8 +43,8 @@
 #endif
 
 #if defined(RTM_COMPILER_MSVC) && RTM_COMPILER_MSVC > RTM_COMPILER_MSVC_2015
-// VS2015 internal state appears to get corrupted when some forward declarations are made
-#include "acl/fwd.h"	// Make sure forward declaration matches
+	// VS2015 internal state appears to get corrupted when some forward declarations are made
+	#include "acl/fwd.h"	// Make sure forward declaration matches
 #endif
 
 #include "acl/core/ansi_allocator.h"
@@ -56,6 +57,7 @@
 #include "acl/compression/transform_pose_utils.h"	// Just to test compilation
 #include "acl/decompression/decompress.h"
 #include "acl/io/clip_reader.h"
+#include "acl/io/clip_writer.h"
 
 #include <cstring>
 #include <cstdio>
@@ -91,7 +93,7 @@
 	#define NOMB                    // MB_* and MessageBox()
 	#define NOMEMMGR                // GMEM_*, LMEM_*, GHND, LHND, associated routines
 	#define NOMETAFILE                // typedef METAFILEPICT
-#if !defined(NOMINMAX)
+#if !defined(NOMINMAX) && 0			// We leave MIN/MAX macros enabled, they are defined by default and we must handle it
 	#define NOMINMAX                // Macros min(a,b) and max(a,b)
 #endif
 	#define NOMSG                    // typedef MSG and associated routines
@@ -167,6 +169,8 @@ struct Options
 	float			strip_keyframe_proportion		= 0.0F;
 	float			strip_keyframe_threshold		= 0.0F;
 
+	const char*		dump_sjson_filename				= nullptr;
+
 	bool			stat_detailed_output			= false;
 	bool			stat_exhaustive_output			= false;
 
@@ -216,6 +220,7 @@ static constexpr const char* k_matrix_error_metric_option = "-error_mtx";
 static constexpr const char* k_split_into_database_option = "-db";
 static constexpr const char* k_strip_keyframe_proportion_option = "-strip_keyframe_proportion=";
 static constexpr const char* k_strip_keyframe_threshold_option = "-strip_keyframe_threshold=";
+static constexpr const char* k_dump_sjson_output_option = "-dump=";
 static constexpr const char* k_stat_detailed_output_option = "-stat_detailed";
 static constexpr const char* k_stat_exhaustive_output_option = "-stat_exhaustive";
 
@@ -394,6 +399,18 @@ static bool parse_options(int argc, char** argv, Options& options)
 		if (std::strncmp(argument, k_strip_keyframe_threshold_option, option_length) == 0)
 		{
 			options.strip_keyframe_threshold = static_cast<float>(std::atof(argument + option_length));
+			continue;
+		}
+
+		option_length = std::strlen(k_dump_sjson_output_option);
+		if (std::strncmp(argument, k_dump_sjson_output_option, option_length) == 0)
+		{
+			options.dump_sjson_filename = argument + option_length;
+			if (!is_acl_sjson_file(options.dump_sjson_filename))
+			{
+				printf("Dump output file must be an ACL SJSON file of the form: [*.acl.sjson]\n");
+				return false;
+			}
 			continue;
 		}
 
@@ -636,6 +653,7 @@ static bool read_file(iallocator& allocator, const char* input_filename, char*& 
 #ifdef _WIN32
 	char path[1 * 1024] = { 0 };
 	snprintf(path, get_array_size(path), "\\\\?\\%s", input_filename);
+	printf("open input file: %s\n", path);
 	fopen_s(&file, path, "rb");
 #else
 	file = fopen(input_filename, "rb");
@@ -643,7 +661,7 @@ static bool read_file(iallocator& allocator, const char* input_filename, char*& 
 
 	if (file == nullptr)
 	{
-		printf("Failed to open input file\n");
+		printf("Failed to open input file: %s\n", path);
 		return false;
 	}
 
@@ -1047,6 +1065,21 @@ static int safe_main_impl(int argc, char* argv[])
 		}
 
 		deallocate_type_array(allocator, acl::acl_impl::bit_cast<char*>(bin_tracks), bin_tracks->get_size());
+
+		if (options.dump_sjson_filename != nullptr)
+		{
+			const track_array& tracks_to_dump = (sjson_type == sjson_file_type::raw_clip)
+				? static_cast<const track_array&>(transform_tracks)
+				: scalar_tracks;
+			const error_result dump_result = write_track_list(tracks_to_dump, options.dump_sjson_filename);
+			if (dump_result.any())
+			{
+				printf("Failed to dump SJSON: %s\n", dump_result.c_str());
+				return -1;
+			}
+			printf("Dumped SJSON to: %s\n", options.dump_sjson_filename);
+			return 0;
+		}
 	}
 	else
 	{
